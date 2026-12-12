@@ -70,7 +70,33 @@ void CheckRow(ImRect row, const Check& check) {
 }
 
 std::wstring SaveZipDialog() { wchar_t file[32768]{};const unsigned int suffix=static_cast<unsigned int>((GetTickCount64()^(static_cast<ULONGLONG>(GetCurrentProcessId())<<11)^reinterpret_cast<ULONG_PTR>(file))%1000);swprintf_s(file,L"RocketSwap-%03u.zip",suffix);OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"RocketSwap preset (*.zip)\0*.zip\0\0";o.lpstrDefExt=L"zip";o.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetSaveFileNameW(&o)?file:L""; }
-std::wstring OpenZipDialog() { wchar_t file[32768]{}; OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"RocketSwap preset (*.zip)\0*.zip\0\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetOpenFileNameW(&o)?file:L""; }
+std::wstring OpenZipDialog() { wchar_t file[32768]{}; OPENFILENAMEW o{sizeof(o)};o.hwndOwner=GetActiveWindow();o.lpstrFile=file;o.nMaxFile=32768;o.lpstrFilter=L"RocketSwap preset (*.zip)\\0*.zip\\0\\0";o.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;return GetOpenFileNameW(&o)?file:L""; }
+std::wstring OpenImageDialog() {
+    wchar_t file[32768]{};
+    OPENFILENAMEW dialog{sizeof(dialog)};
+    dialog.hwndOwner = GetActiveWindow();
+    dialog.lpstrFile = file;
+    dialog.nMaxFile = static_cast<DWORD>(std::size(file));
+    dialog.lpstrFilter = L"Image files (*.png;*.jpg;*.jpeg;*.bmp)\\0*.png;*.jpg;*.jpeg;*.bmp\\0All files (*.*)\\0*.*\\0\\0";
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    return GetOpenFileNameW(&dialog) ? file : L"";
+}
+std::string Utf8Path(const std::filesystem::path& path) {
+    const auto encoded = path.u8string();
+    return std::string(encoded.begin(), encoded.end());
+}
+bool ImportBackgroundImage(const std::filesystem::path& source, std::string& savedPath) {
+    if (source.empty()) return false;
+    std::error_code ec;
+    const auto root = DataRoot() / L"Backgrounds";
+    std::filesystem::create_directories(root, ec);
+    if (ec) return false;
+    const auto destination = root / (L"custom-" + std::to_wstring(GetTickCount64()) + source.extension().wstring());
+    std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) return false;
+    savedPath = Utf8Path(destination);
+    return true;
+}
 bool ExportPreset(const std::filesystem::path& zipPath,PageContext& context,std::string& error){
     mz_zip_archive zip{};if(!mz_zip_writer_init_file(&zip,zipPath.string().c_str(),0)){error="Could not create the ZIP file.";return false;}
     nlohmann::json doc={{"format",2},{"app","RocketSwap"}};
@@ -712,6 +738,44 @@ void SettingsPage::DrawBackgrounds(ImRect& area, PageContext& context) {
     Dropdown("##animatedBackground",
              ListRow(TakeTop(panel, m.rowHeight), "Page background", nullptr, std::round(250.0f * scale)),
              choices, context.state->preferences.animatedBackground, options);
+
+    SkipTop(area, m.md);
+    const auto& customPath = context.state->preferences.customBackgroundPath;
+    const std::string customLabel = customPath.empty()
+        ? "Use your own image behind the interface."
+        : "Custom image: " + std::filesystem::u8path(customPath).filename().string();
+    ButtonOptions action;
+    action.size = ButtonSize::Small;
+    action.variant = ButtonVariant::Secondary;
+    const float importWidth = ButtonWidth("Import image", action);
+    const float resetWidth = ButtonWidth("Reset", action);
+    ImRect customPanel = BeginSettingsPanel(area, m.rowHeight);
+    ImRect customRow = TakeTop(customPanel, m.rowHeight);
+    const ImRect importRow = ListRow(customRow, "Custom background", customLabel.c_str(),
+                                     importWidth + resetWidth + m.sm, false,
+                                     ButtonHeight(action.size));
+    ImRect controls = TakeRight(importRow, importWidth + resetWidth + m.sm);
+    const ImRect importButton = TakeLeft(controls, importWidth);
+    SkipLeft(controls, m.sm);
+    const ImRect resetButton = TakeLeft(controls, resetWidth);
+    if (Button("##importCustomBackground", importButton, "Import image", action)) {
+        const std::wstring selected = OpenImageDialog();
+        if (!selected.empty()) {
+            std::string saved;
+            if (ImportBackgroundImage(std::filesystem::path(selected), saved)) {
+                context.state->preferences.customBackgroundPath = std::move(saved);
+                PushToast(ToastTone::Success, "Background imported", "Your image is now used behind the interface.");
+            } else {
+                PushToast(ToastTone::Error, "Import failed", "The image could not be copied into Orbit's data folder.");
+            }
+        }
+    }
+    auto resetOptions = action;
+    resetOptions.disabled = customPath.empty();
+    if (Button("##resetCustomBackground", resetButton, "Reset", resetOptions)) {
+        context.state->preferences.customBackgroundPath.clear();
+        PushToast(ToastTone::Success, "Background reset", "The selected image has been cleared.");
+    }
     SkipTop(area, PageBottomPadding());
 }
 
