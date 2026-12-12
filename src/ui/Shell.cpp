@@ -40,6 +40,7 @@
 #include "ui/theme/Theme.h"
 #include "ui/theme/Typography.h"
 #include "app/UpdateService.h"
+#include "app/platform/TextureStore.h"
 
 namespace rs::ui {
 namespace {
@@ -130,7 +131,32 @@ void Shell::Draw() {
     Sidebar(sidebarRect, context_);
 
     const int background = state.preferences.animatedBackground;
-    if (background > 0)
+    bool customBackgroundDrawn = false;
+    if (!state.preferences.customBackgroundPath.empty() && context_.textures != nullptr) {
+        const platform::Texture image = context_.textures->Get(state.preferences.customBackgroundPath);
+        if (image.valid() && image.size.x > 0.0f && image.size.y > 0.0f) {
+            const float imageAspect = image.size.x / image.size.y;
+            const float areaAspect = layout.GetWidth() / std::max(1.0f, layout.GetHeight());
+            ImVec2 uv0(0.0f, 0.0f);
+            ImVec2 uv1(1.0f, 1.0f);
+            if (imageAspect > areaAspect) {
+                const float visible = areaAspect / imageAspect;
+                uv0.x = (1.0f - visible) * 0.5f;
+                uv1.x = uv0.x + visible;
+            } else {
+                const float visible = imageAspect / areaAspect;
+                uv0.y = (1.0f - visible) * 0.5f;
+                uv1.y = uv0.y + visible;
+            }
+            ImDrawList* backgroundDrawList = ImGui::GetWindowDrawList();
+            backgroundDrawList->PushClipRect(layout.Min, layout.Max, true);
+            backgroundDrawList->AddImage(image.id, layout.Min, layout.Max, uv0, uv1);
+            backgroundDrawList->AddRectFilled(layout.Min, layout.Max, IM_COL32(8, 7, 18, 105));
+            backgroundDrawList->PopClipRect();
+            customBackgroundDrawn = true;
+        }
+    }
+    if (!customBackgroundDrawn && background > 0)
         DrawAnimatedBackground(ImGui::GetWindowDrawList(), layout, ImGui::GetTime(),
                                background);
 
