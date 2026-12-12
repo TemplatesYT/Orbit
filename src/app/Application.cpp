@@ -82,6 +82,7 @@ void LoadPreferences(Preferences& p) {
             p.animatedBackground = (storedBackground >= 0 && storedBackground < ui::kAnimatedBackgroundCount)
                 ? storedBackground : ui::kSnowBackground;
         }
+        p.customBackgroundPath = j.value("customBackgroundPath", std::string{});
         p.uiScaleIndex = 1;
         p.reduceMotion = false;
         p.showTooltips = true;
@@ -101,6 +102,7 @@ void SavePreferences(const Preferences& p) {
             {"uiScale",1},{"reduceMotion",false},{"showTooltips",true},
             {"language",p.languageIndex},
             {"animatedBackground",p.animatedBackground},
+            {"customBackgroundPath",p.customBackgroundPath},
             {"backgroundOptionsVersion",6},
             {"ownedInventorySynced",p.ownedInventorySynced},
             {"discordRichPresence",p.discordRichPresence},
